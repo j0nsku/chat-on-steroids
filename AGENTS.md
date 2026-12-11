@@ -5117,6 +5117,22 @@ of appearance controls.
 
 ### Renderer and IPC
 
+The **Gemini** sidebar button opens a window with its own sandboxed preload and fixed IPC.
+`main/gemini/window.ts` owns its transcript ledger and the active turn. Only that window's
+main frame can send Gemini requests. The main process talks to the configured loopback
+Chat Completions endpoint, and the renderer receives model text and tool progress.
+`main/gemini/turn.ts` durably records each tool request before invoking it and records the
+result before another call. Recovery marks interrupted tool results without replaying them.
+
+Folder tools require an approved local root selected in the Gemini window. The adapter reuses
+the Core schemas, handlers, effective permissions, command policy and output shield. Calls
+have a main-owned root and a turn-scoped terminal principal. Before accepting another tool the
+adapter checks the root and live permissions. The Gemini session is independent of browser
+evidence and the browser MCP transport. The turn releases its shell processes before returning
+control to the window. Run `npm test -- test/gemini.test.ts` and, after building,
+`npm run verify:ui -- verify-gemini` to exercise this path.
+
+
 The Windows composer dictation control uses `preload/index.ts`'s fixed
 `dictationSupported`, `startDictation`, `stopDictation` and
 `onDictationEvent` methods. `main/dictation.ts` alone owns a Windows

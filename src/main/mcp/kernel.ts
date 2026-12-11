@@ -1374,6 +1374,7 @@ export async function validatedWorkspace() {
 /** The workspace, plus the virtual path of a learned one just dropped because its folder is gone. */
 async function liveWorkspace(): Promise<{ workspace: { virtual: string; real: string } | null; missing: string | null }> {
   const call = currentCall();
+  if (call?.localWorkspace) return { workspace: call.localWorkspace(), missing: null };
   const sessionId = call?.caller.sessionId;
   // Session project metadata is inherited by workers for grouping; the broker's exact
   // worktree allocation must take precedence, including after a restart or revival.
@@ -1423,8 +1424,9 @@ export async function resolveIn(
   requested: string,
   options: { allowMissing?: boolean; base?: string | null; access?: 'read'; remote?: boolean } = {}
 ): Promise<Resolved> {
+  const local = currentCall()?.localWorkspace;
   // The user's own Skill folders are served only to read tools, and never become a workspace.
-  if (isUserSkillVirtualPath(requested)) {
+  if (!local && isUserSkillVirtualPath(requested)) {
     if (options.access !== 'read') throw new SandboxError(`${requested} is a read-only Skill folder. Copy the Skill into an approved folder to change it.`);
     return (await resolveUserSkillPath(requested))!;
   }
@@ -1441,6 +1443,7 @@ export async function resolveIn(
     ...(options.remote === undefined ? {} : { remote: options.remote }),
     base
   };
+  if (local) return resolvePath(roots, requested, resolveOptions);
   const resolved = await resolveLinkedSkillAlias(roots, requested, resolveOptions) ??
     await resolvePath(roots, requested, resolveOptions);
   // Absolute only: a workspace learned from a relative path would let one loose resolution
@@ -1571,6 +1574,8 @@ export interface SurfaceRegistrar {
   registered(): string[];
   /** Same registered handler/schema, with a fresh child recording context and inherited proof. */
   invokeNested(name: string, args: unknown, parent: CallContext): Promise<ToolResult>;
+  /** Direct desktop invocation with the caller and workspace supplied by main. */
+  invokeLocal(name: string, args: unknown, context: CallContext): Promise<ToolResult>;
   descriptions(): Array<{ name: string; description: string }>;
 }
 
@@ -1600,6 +1605,12 @@ export function createRegistrar(server: McpServer | null, ctx: ToolContext, surf
     findExposed,
     registered: () => [...names],
     descriptions: () => [...handlers].map(([name, entry]) => ({ name, description: entry.description })),
+    async invokeLocal(name, args, context) {
+      const entry = handlers.get(name);
+      if (!entry || !context.localWorkspace) return fail('This tool is unavailable for this local chat.');
+      const result = await runInCallContext(context, () => entry.run(args));
+      return shieldOutput(context, name, result);
+    },
     invokeNested(name, args, parent) {
       return dispatch(name, args, parent.caller.transportKey, parent.caller.requestId, surface, async () => {
         const entry = handlers.get(name);
@@ -1612,7 +1623,10 @@ export function createRegistrar(server: McpServer | null, ctx: ToolContext, surf
       const handler: typeof unchecked = async args => reviewerRefusal(name, readOnly, args) ?? unchecked(args);
       handlers.set(name, { description: config.description, run: async args => {
         const parsed = await config.inputSchema.safeParseAsync(args);
-        if (parsed.success) return handler(parsed.data);
+        if (parsed.success) {
+          currentCall()?.localWorkspace?.();
+          return handler(parsed.data);
+        }
         // Preserve the schema owner's corrective explanation for code-mode children too.
         // Zod issues omit input values; bound paths/messages and the number of diagnostics.
         const details = parsed.error.issues.slice(0, 3).map(issue =>

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gemini · Chat On Steroids</title>
+  <link rel="stylesheet" href="./gemini.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <strong class="brand">Chat On Steroids</strong>
+    <button id="newChat" type="button" class="new-chat">+ New Gemini chat</button>
+    <nav id="chats" aria-label="Gemini chats"></nav>
+  </aside>
+  <main>
+    <header>
+      <h1>Gemini</h1>
+      <div class="model-controls">
+        <label><span>Model</span><select id="model" disabled></select></label>
+        <label><span>Thinking</span><select id="effort">
+          <option value="low">Low</option>
+          <option value="medium">Medium</option>
+          <option value="high">High</option>
+        </select></label>
+        <button id="reload" type="button" aria-label="Reload models and folders" title="Reload models and folders">↻</button>
+      </div>
+    </header>
+    <section id="timeline" aria-label="Conversation" tabindex="0">
+      <div id="messages"></div>
+      <div id="live" class="message" hidden><div class="role">Gemini</div><div id="partial"></div></div>
+    </section>
+    <form id="composer">
+      <p class="notice" id="status" role="status" aria-live="polite"></p>
+      <label class="sr-only" for="prompt">Message Gemini</label>
+      <textarea id="prompt" rows="3" placeholder="Message Gemini"></textarea>
+      <div class="composer-controls">
+        <label class="folder"><span>Folder tools</span><select id="folder"><option value="">Off</option></select></label>
+        <button id="deleteChat" type="button">Delete chat</button>
+        <button id="stop" type="button" hidden>Stop</button>
+        <button id="send" class="primary" type="submit" disabled>Send</button>
+      </div>
+      <p id="folderNotice" class="notice" hidden>Gemini receives tool output. File tools use this folder, and commands run with your account’s access under the app’s command policy.</p>
+    </form>
+  </main>
+  <script type="module" src="./gemini.ts"></script>
+</body>
+</html>

@@ -395,6 +395,11 @@ $('sessionList').addEventListener('click', event => {
   if ((event.target as HTMLElement).closest('[data-id], [data-new-project]')) showTab('chat');
 }, { capture: true });
 $('newChat').addEventListener('click', () => showTab('chat'));
+$('sidebarGemini').addEventListener('click', () => {
+  void window.api.openGemini().then(result => {
+    if (!result.ok) window.alert(result.error);
+  });
+});
 $('sidebarPlugins').addEventListener('click', () => showTab('plugins'));
 $('sidebarPets').addEventListener('click', () => showTab('pets'));
 $('sidebarSkills').addEventListener('click', () => showTab('skills'));

@@ -12,7 +12,12 @@ export default defineConfig({
     // rather than being inlined by the bundler.
     plugins: [externalizeDepsPlugin()],
     build: {
-      rollupOptions: { input: resolve(__dirname, 'src/main/index.ts') }
+      rollupOptions: {
+        input: {
+          index: resolve(__dirname, 'src/main/index.ts'),
+          'gemini-acp': resolve(__dirname, 'src/main/gemini/acp.ts')
+        }
+      }
     }
   },
   preload: {
@@ -21,6 +26,7 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
+          gemini: resolve(__dirname, 'src/preload/gemini.ts'),
           'pet-overlay': resolve(__dirname, 'src/preload/pet-overlay.ts'),
           'desktop-ask': resolve(__dirname, 'src/preload/desktop-ask.ts'),
           'cos-browser': resolve(__dirname, 'src/preload/cos-browser.ts'),
@@ -49,6 +55,7 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/renderer/index.html'),
+          gemini: resolve(__dirname, 'src/renderer/gemini.html'),
           'pet-overlay': resolve(__dirname, 'src/renderer/pet-overlay.html'),
           'update-progress': resolve(__dirname, 'src/renderer/update-progress.html'),
           'desktop-ask': resolve(__dirname, 'src/renderer/desktop-ask.html'),

@@ -116,6 +116,7 @@ export interface SessionDetail {
 }
 
 const api = {
+  openGemini: () => call<void>('gemini:open'),
   /** System.Speech is available only through Windows PowerShell. */
   dictationSupported: process.platform === 'win32',
   /** Start microphone access only on explicit user action; audio stays in Windows recognizer. */

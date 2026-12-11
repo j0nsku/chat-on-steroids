@@ -1,5 +1,33 @@
 <p align="center"><img src="docs/images/readme-hero.svg?v=2" width="960" alt="Turn ChatGPT into Codex-style local coding. Chat On Steroids: Your files. Your terminal. Your ChatGPT plan." /></p>
 
+## Gemini in this fork
+
+Start your Gemini shim and run chatcode in front of it for folder tools. The app defaults to
+chatcode at `http://127.0.0.1:3492/v1`. From this checkout, run `npm ci` and `npm run dev`,
+then click **Gemini** in the sidebar. If your shell sets `ELECTRON_RUN_AS_NODE`,
+launch with `env -u ELECTRON_RUN_AS_NODE npm run dev`. Choose a Gemini model and thinking level to start a chat.
+The Gemini window uses the local API and saves its own transcripts in the app’s user data.
+
+Choose a local folder under **Folder tools** to let Gemini use the enabled Core permissions in
+that folder. Add folders and change permissions in **Settings → Setup**. Gemini receives the
+tool output. Commands use the selected folder as their starting directory and follow the app’s
+command policy. **Stop** cancels generation and prevents further tool calls. Shell sessions
+opened by a Gemini turn are cleaned up when it ends.
+
+For text chat directly on the shim, launch with
+`COS_GEMINI_BASE_URL=http://127.0.0.1:3491/v1 npm run dev` and leave **Folder tools** off.
+You can set the same variable to another loopback endpoint. The app discovers supported model
+IDs from that endpoint.
+
+### T3 Code ACP provider
+
+After `npm run build`, this fork also exposes an ACP JSON-RPC stdio agent at
+`bin/cos-gemini-acp` (backed by `out/main/gemini-acp.js`). Point a local ACP registry
+provider in T3 Code at `bin/cos-gemini-acp` to run Gemini models (defaulting to
+`gemini-web-4-hydrogen` with `thought_level` `low`/`medium`/`high`) with Chat On Steroids’
+workspace tools (`read`, `find`, `apply_patch`, `exec_command`, `write_stdin`).
+
+
 <p align="center">
   <a href="https://github.com/totec448-spec/chat-on-steroids/releases/latest/download/Chat-On-Steroids-Setup-x64.exe"><img src="docs/images/download-windows.svg" width="208" height="56" alt="Download for Windows x64" /></a>&nbsp;
   <a href="https://github.com/totec448-spec/chat-on-steroids/releases/latest/download/Chat-On-Steroids-macOS-arm64.dmg"><img src="docs/images/download-macos.svg" width="208" height="56" alt="Download for macOS Apple silicon" /></a>&nbsp;
