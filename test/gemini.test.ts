@@ -267,3 +267,25 @@ it('intercepts Google web "0 remaining" refusal and retries without keeping the 
   expect(JSON.stringify(seenRequests[1])).not.toContain('0 remaining');
   expect(JSON.stringify(settled.messages)).not.toContain('0 remaining');
 });
+
+it('discards streamed poisoned text when chatcode emits x_chatcode_reset before replaying', async () => {
+  const chunks = [
+    chunk({ content: 'Tool limit reached. Please send a follow-up prompt to continue.' }),
+    { id: 'c', object: 'chat.completion.chunk', created: 0, model: 'gemini', choices: [{ index: 0, delta: {}, finish_reason: null, x_chatcode_reset: true }] },
+    chunk({ content: 'Creating files now.' }),
+    chunk({ tool_calls: [{ index: 0, ...read }] }),
+    chunk({}, 'tool_calls')
+  ];
+  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(stream(chunks, true));
+  const client = new GeminiClient('http://127.0.0.1:3492/v1/', transport);
+  let buf = '';
+  const answer = await client.complete(
+    { messages: admitted.messages, model: input.model, reasoning_effort: input.effort },
+    new AbortController().signal,
+    text => { buf += text; },
+    () => { buf = ''; }
+  );
+  expect(buf).toBe('Creating files now.');
+  expect(answer.content).toBe('Creating files now.');
+  expect(answer.tool_calls).toHaveLength(1);
+});

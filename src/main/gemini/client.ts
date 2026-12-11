@@ -75,7 +75,7 @@ export class GeminiClient {
     return [...new Set(ids)];
   }
 
-  async complete(input: Completion, signal: AbortSignal, onText: (chunk: string) => void): Promise<Extract<GeminiMessage, { role: 'assistant' }>> {
+  async complete(input: Completion, signal: AbortSignal, onText: (chunk: string) => void, onReset?: () => void): Promise<Extract<GeminiMessage, { role: 'assistant' }>> {
     const body = JSON.stringify({ ...input, stream: true });
     if (Buffer.byteLength(body) > MAX_REQUEST_BYTES) {
       throw new Error('This chat is too large to send. Start a new Gemini chat.');
@@ -111,8 +111,13 @@ export class GeminiClient {
       }
       const payload = JSON.parse(event);
       if (payload?.error) throw new Error(String(payload.error.message || 'The Gemini stream reported an error.').slice(0, 1000));
-      const choice = payload?.choices?.[0] as { delta?: Delta; finish_reason?: string | null } | undefined;
+      const choice = payload?.choices?.[0] as { delta?: Delta; finish_reason?: string | null; x_chatcode_reset?: boolean } | undefined;
       if (!choice) continue;
+      if (choice.x_chatcode_reset) {
+        content = '';
+        calls.clear();
+        onReset?.();
+      }
       if (typeof choice.delta?.content === 'string' && choice.delta.content) {
         content += choice.delta.content;
         onText(choice.delta.content);
