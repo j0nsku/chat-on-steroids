@@ -336,3 +336,12 @@ it('rejects ghost completions that claim tests passed and files were created wit
   expect(JSON.stringify(seenRequests[1])).not.toContain('Built and verified the app');
   expect(settled.messages.at(-1)).toMatchObject({ role: 'assistant', content: 'Actually built and verified: 32 tests passed.' });
 });
+
+it('catches backticked (`0 remaining`) and "limit on tool calls" phrasings', () => {
+  expect(stripFalseLimitParagraphs(
+    'I encountered a system limit on tool calls (`0 remaining`) immediately after inspecting the workspace.\n\nKept paragraph.'
+  )).toBe('Kept paragraph.');
+  expect(stripFalseLimitParagraphs(
+    'If you re-run or continue this task with tool execution enabled, I will create the files.'
+  )).toBe('');
+});
