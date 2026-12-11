@@ -8,7 +8,14 @@ import { runGeminiTurn } from './turn.js';
 
 const DEFAULT_MODELS = ['gemini-web-4-hydrogen', 'gemini-web-4-neon', 'gemini-web-auto', 'gemini-web'];
 const EFFORTS: readonly GeminiEffort[] = ['low', 'medium', 'high'];
-const ACP_MAX_TOOL_ROUNDS = 40;
+const ACP_MAX_TOOL_ROUNDS = 200;
+
+function resolveAcpMaxToolRounds(): number {
+  const raw = process.env.COS_GEMINI_MAX_TOOL_ROUNDS;
+  if (!raw) return ACP_MAX_TOOL_ROUNDS;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : ACP_MAX_TOOL_ROUNDS;
+}
 
 interface JsonRpcRequest {
   jsonrpc?: string;
@@ -190,7 +197,7 @@ export class GeminiAcpServer {
   ) {
     this.client = deps.client ?? new GeminiClient();
     this.createTools = deps.createTools ?? cwdTools;
-    this.maxToolRounds = deps.maxToolRounds ?? ACP_MAX_TOOL_ROUNDS;
+    this.maxToolRounds = deps.maxToolRounds ?? resolveAcpMaxToolRounds();
   }
 
   start(): void {

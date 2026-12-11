@@ -174,3 +174,63 @@ it('normalizes dot paths and unified-diff apply_patch hunk headers for Gemini to
     ].join('\n')
   });
 });
+
+it('strips hallucinated per-turn limit / reply-continue paragraphs when chatcode already nudged into a tool call', async () => {
+  const invoke = vi.fn(async () => 'leanprover/lean4:v4.19.0');
+  const streamed: string[] = [];
+  const tools = {
+    catalog: [{ type: 'function' as const, function: { name: 'read', description: 'Read', parameters: {} } }],
+    invoke,
+    instruction: 'Use the fixture folder'
+  };
+  let turn = 0;
+  const settled = await runGeminiTurn(admitted, input, {
+    complete: async (_req, _sig, onText) => {
+      turn += 1;
+      if (turn === 1) {
+        const joined = 'Lean was not yet installed, so I bootstrapped elan.\n\nHit the per-turn tool call limit before lean --version finished. Reply "continue" and I will create the project.';
+        onText(joined);
+        return { role: 'assistant', content: joined, tool_calls: [read] };
+      }
+      onText('Lean verified.');
+      return { role: 'assistant', content: 'Lean verified.' };
+    }
+  }, new AbortController().signal, tools, async () => undefined, ev => {
+    if (ev.kind === 'text') streamed.push(ev.text);
+  });
+  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(streamed).toEqual([
+    'Lean was not yet installed, so I bootstrapped elan.',
+    'Lean verified.'
+  ]);
+  expect(settled.messages.at(-1)).toMatchObject({ role: 'assistant', content: 'Lean verified.' });
+});
+
+it('recovers when Gemini asks the user to reply "continue" with no tool calls', async () => {
+  const invoke = vi.fn(async () => 'ok');
+  const streamed: string[] = [];
+  const tools = {
+    catalog: [{ type: 'function' as const, function: { name: 'read', description: 'Read', parameters: {} } }],
+    invoke,
+    instruction: 'Use the fixture folder'
+  };
+  let turn = 0;
+  const settled = await runGeminiTurn(admitted, input, {
+    complete: async (_req, _sig, onText) => {
+      turn += 1;
+      if (turn === 1) {
+        const msg = 'Hit the per-turn tool call limit. Reply "continue" to proceed.';
+        onText(msg);
+        return { role: 'assistant', content: msg };
+      }
+      if (turn === 2) return { role: 'assistant', content: null, tool_calls: [read] };
+      onText('All done.');
+      return { role: 'assistant', content: 'All done.' };
+    }
+  }, new AbortController().signal, tools, async () => undefined, ev => {
+    if (ev.kind === 'text') streamed.push(ev.text);
+  });
+  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(streamed).toEqual(['All done.']);
+  expect(settled.messages.at(-1)).toMatchObject({ role: 'assistant', content: 'All done.' });
+});
