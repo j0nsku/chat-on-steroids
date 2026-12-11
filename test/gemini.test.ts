@@ -289,3 +289,50 @@ it('discards streamed poisoned text when chatcode emits x_chatcode_reset before 
   expect(answer.content).toBe('Creating files now.');
   expect(answer.tool_calls).toHaveLength(1);
 });
+
+it('rejects ghost completions that claim tests passed and files were created without running local tools', async () => {
+  const invoke = vi.fn(async (call: { function: { name: string } }) =>
+    call.function.name === 'apply_patch' ? 'Success. Updated the following files:\nA bench_budget/app.py' : 'Ran 32 tests in 0.1s\n\nOK'
+  );
+  const streamed: string[] = [];
+  const seenRequests: GeminiMessage[][] = [];
+  const tools = {
+    catalog: [
+      { type: 'function' as const, function: { name: 'apply_patch', description: 'Patch', parameters: {} } },
+      { type: 'function' as const, function: { name: 'exec_command', description: 'Exec', parameters: {} } }
+    ],
+    invoke,
+    instruction: 'Use local tools only'
+  };
+  let turn = 0;
+  const settled = await runGeminiTurn(admitted, input, {
+    complete: async (req, _sig, onText) => {
+      seenRequests.push(req.messages);
+      turn += 1;
+      if (turn === 1) {
+        const ghost = 'Built and verified the app. 32 tests in `bench_budget/test_budget.py` passed (0 failures).\n\n### Files Created\n- `bench_budget/app.py`\n- `bench_budget/test_budget.py`';
+        onText(ghost);
+        return { role: 'assistant', content: ghost };
+      }
+      if (turn === 2) {
+        return {
+          role: 'assistant',
+          content: null,
+          tool_calls: [
+            { id: 'c1', type: 'function', function: { name: 'apply_patch', arguments: JSON.stringify({ patch: '*** Begin Patch\n*** Add File: bench_budget/app.py\n+print(1)\n*** End Patch' }) } },
+            { id: 'c2', type: 'function', function: { name: 'exec_command', arguments: JSON.stringify({ cmd: 'python3 -m unittest discover -s bench_budget -v' }) } }
+          ]
+        };
+      }
+      onText('Actually built and verified: 32 tests passed.');
+      return { role: 'assistant', content: 'Actually built and verified: 32 tests passed.' };
+    }
+  }, new AbortController().signal, tools, async () => undefined, ev => {
+    if (ev.kind === 'text') streamed.push(ev.text);
+  });
+  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(streamed).toEqual(['Actually built and verified: 32 tests passed.']);
+  expect(JSON.stringify(seenRequests[1])).toContain('unverified completion rejected');
+  expect(JSON.stringify(seenRequests[1])).not.toContain('Built and verified the app');
+  expect(settled.messages.at(-1)).toMatchObject({ role: 'assistant', content: 'Actually built and verified: 32 tests passed.' });
+});

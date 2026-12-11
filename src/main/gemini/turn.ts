@@ -13,7 +13,95 @@ export function stripFalseLimitParagraphs(text: string): string {
     .filter(paragraph => !FALSE_LIMIT_RE.test(paragraph));
   return kept.join('\n\n').trim();
 }
-const RECOVERY_NUDGE = 'There is no tool-call budget or limit in this environment; all tools are still available. Do not stop or outline a plan — execute the remaining work now using your tools, run all tests, and only give a final summary once everything is done.';
+const RECOVERY_NUDGE = 'There is no tool-call budget or limit in this environment; all local tools are still available. Do NOT use any built-in cloud Python/search sandbox and do NOT stop or outline a plan — execute the remaining work on disk now using your local `apply_patch` and `exec_command` tools, run all tests via `exec_command`, and only give a final summary once everything is actually verified on disk.';
+
+const WORK_CLAIM_RE = /\b(?:built|created|implemented|wrote|generated|verified|committed|fixed|executed)\b/i;
+const TEST_PASS_CLAIM_RE = /\b(?:\d+\s+(?:unit\s+|integration\s+)?tests?(?:\s+in\s+[^\n]{0,60})?\s+passed|all\s+\d+\s+tests?\s+pass(?:ed)?|passed\s*\(\s*0\s+failures?\s*\)|ran\s+\d+\s+tests?\b|0\s+failures?\b[^\n]{0,40}\b(?:unittest|pytest|vitest|jest|tests?)\b)/i;
+const COMMIT_CLAIM_RE = /\bcommitted\b[^.\n]{0,80}\b(?:cleanly|on\s+branch|changes|worktree|[0-9a-f]{7,}\b)/i;
+const TEST_CMD_RE = /\b(?:unittest|pytest|vitest|jest|mocha|node\s+--test|npm\s+test|pnpm\s+test|yarn\s+test|cargo\s+test|go\s+test|make\s+test|python3?\s+-m\s+unittest)\b/i;
+const COMMIT_CMD_RE = /\bgit\b[^\n]*\bcommit\b/i;
+const PATCH_FILE_RE = /^\*\*\*\s+(?:Add|Update|Delete)\s+File:\s*(.+)$/gm;
+const LISTED_FILE_RE = /(?:`([^`\n]+?\.(?:py|ts|tsx|js|jsx|mjs|cjs|html|css|json|csv|md|sh|yml|yaml|toml))`|\[([^\]\n]+?\.(?:py|ts|tsx|js|jsx|mjs|cjs|html|css|json|csv|md|sh|yml|yaml|toml))\])/gi;
+
+interface ObservedWork {
+  hadWriteTool: boolean;
+  hadExecTool: boolean;
+  ranTest: boolean;
+  ranCommit: boolean;
+  ranScriptOrWriteCmd: boolean;
+  writtenFiles: Set<string>;
+}
+
+function normalizeClaimPath(raw: string): string {
+  return raw.trim().replace(/^\.?\/+/, '').replace(/^[^/]+\/(?=bench_|src\/|test\/|tests\/|router\/)/, '');
+}
+
+function recordToolExecution(call: GeminiToolCall, result: string, observed: ObservedWork): void {
+  if (result.startsWith('Error:')) return;
+  const name = call.function.name;
+  let args: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(call.function.arguments || '{}');
+    if (parsed && typeof parsed === 'object') args = parsed as Record<string, unknown>;
+  } catch { /* ignore malformed args */ }
+  if (name === 'apply_patch' && typeof args.patch === 'string') {
+    for (const match of args.patch.matchAll(PATCH_FILE_RE)) {
+      const p = normalizeClaimPath(match[1] ?? '');
+      if (p) {
+        observed.writtenFiles.add(p);
+        const base = p.split('/').pop();
+        if (base) observed.writtenFiles.add(base);
+      }
+    }
+  } else if (name === 'exec_command' && typeof args.cmd === 'string') {
+    const cmd = args.cmd;
+    if (TEST_CMD_RE.test(cmd)) observed.ranTest = true;
+    if (COMMIT_CMD_RE.test(cmd)) observed.ranCommit = true;
+    if (/(?:>|\btee\b|\bcat\b|\bpython3?\b|\bnode\b|\btouch\b|\bcp\b|\bmv\b)/.test(cmd) &&
+        !/^\s*(?:git\s+status|python3?\s+--version|ls\b|pwd\b)/.test(cmd)) {
+      observed.ranScriptOrWriteCmd = true;
+    }
+  }
+}
+
+export function detectGhostCompletion(text: string, observed: ObservedWork, afterRecoveryNudge: boolean): string | null {
+  if (!text || !WORK_CLAIM_RE.test(text)) return null;
+  const missing: string[] = [];
+  if (observed.hadExecTool && !observed.ranTest && TEST_PASS_CLAIM_RE.test(text)) {
+    missing.push('you claimed tests passed, but you never executed a test command via `exec_command`');
+  }
+  if (observed.hadExecTool && !observed.ranCommit && COMMIT_CLAIM_RE.test(text)) {
+    missing.push('you claimed changes were committed, but you never ran `git commit` via `exec_command`');
+  }
+  if (observed.hadWriteTool && !observed.ranScriptOrWriteCmd) {
+    const createdSection = /(?:^|\n)#{1,4}\s*(?:Files\s+Created|Created\s+Files)[^\n]*\n([\s\S]{0,3000})/i.exec(text);
+    if (createdSection) {
+      const unclaimed: string[] = [];
+      for (const m of createdSection[1]!.matchAll(LISTED_FILE_RE)) {
+        const raw = (m[1] || m[2] || '').trim();
+        const norm = normalizeClaimPath(raw);
+        const base = norm.split('/').pop() || norm;
+        if (!observed.writtenFiles.has(norm) && !observed.writtenFiles.has(base)) {
+          unclaimed.push(raw);
+        }
+      }
+      if (unclaimed.length >= 2) {
+        missing.push('you listed files as created (' + unclaimed.slice(0, 6).join(', ') + ') that were never written via `apply_patch`');
+      }
+    }
+  }
+  if (!missing.length && afterRecoveryNudge && (observed.hadWriteTool || observed.hadExecTool)) {
+    if (TEST_PASS_CLAIM_RE.test(text) || COMMIT_CLAIM_RE.test(text) || /\bFiles\s+Created\b/i.test(text)) {
+      missing.push('you returned a completion summary right after a recovery nudge without executing any local tool calls');
+    }
+  }
+  if (!missing.length) return null;
+  const writtenList = [...observed.writtenFiles].filter(p => p.includes('/')).slice(0, 10);
+  return 'STOP — unverified completion rejected: ' + missing.join('; ') + '. ' +
+    'Work done inside a built-in cloud Python sandbox or described in text does NOT exist on this machine. ' +
+    (writtenList.length ? 'Files actually written on disk so far: ' + writtenList.join(', ') + '. ' : 'No files have been written on disk yet. ') +
+    'Do NOT use any built-in sandbox or write a summary yet — immediately call `apply_patch` to write the missing files on disk and `exec_command` to generate data, run the CLI/tests, and commit.';
+}
 
 interface Tools {
   catalog: GeminiTool[];
@@ -61,7 +149,15 @@ export async function runGeminiTurn(
   };
   let status: string | undefined;
   let nudges = 0;
-  let pendingRecoveryNudge = false;
+  let pendingRecoveryPrompt: string | null = null;
+  const observed: ObservedWork = {
+    hadWriteTool: Boolean(tools?.catalog.some(t => t.function.name === 'apply_patch')),
+    hadExecTool: Boolean(tools?.catalog.some(t => t.function.name === 'exec_command')),
+    ranTest: false,
+    ranCommit: false,
+    ranScriptOrWriteCmd: false,
+    writtenFiles: new Set<string>()
+  };
   try {
     for (let round = 0; ; round++) {
       signal.throwIfAborted();
@@ -69,8 +165,8 @@ export async function runGeminiTurn(
       const baseMessages: GeminiMessage[] = tools
         ? [{ role: 'system', content: tools.instruction }, ...chat.messages]
         : chat.messages;
-      const messages: GeminiMessage[] = pendingRecoveryNudge
-        ? [...baseMessages, { role: 'user', content: RECOVERY_NUDGE }]
+      const messages: GeminiMessage[] = pendingRecoveryPrompt
+        ? [...baseMessages, { role: 'user', content: pendingRecoveryPrompt }]
         : baseMessages;
       const hasTools = Boolean(tools?.catalog.length);
       const canRecover = hasTools && nudges < MAX_RECOVERY_NUDGES;
@@ -89,15 +185,19 @@ export async function runGeminiTurn(
       signal.throwIfAborted();
       const calls = answer.tool_calls ?? [];
       if (calls.length && !hasTools) throw new Error('The Gemini service requested tools while folder tools were off.');
-      const shouldRecover = !calls.length && canRecover && FALSE_LIMIT_RE.test(answer.content ?? '');
-      if (shouldRecover) {
-        // Drop the poisoned refusal from chat.messages so upstream chatcode misses the
-        // poisoned web chat (cid) and replays cleanly on a fresh Gemini web conversation.
-        pendingRecoveryNudge = true;
+      const answerText = answer.content ?? '';
+      const isFalseLimit = !calls.length && canRecover && FALSE_LIMIT_RE.test(answerText);
+      const ghostReason = !calls.length && canRecover && !isFalseLimit
+        ? detectGhostCompletion(answerText, observed, Boolean(pendingRecoveryPrompt))
+        : null;
+      if (isFalseLimit || ghostReason) {
+        // Drop the poisoned refusal or ghost cloud-sandbox summary from chat.messages so upstream
+        // chatcode misses the tainted web chat (cid) and replays cleanly on a fresh conversation.
+        pendingRecoveryPrompt = ghostReason ?? RECOVERY_NUDGE;
         nudges += 1;
         continue;
       }
-      pendingRecoveryNudge = false;
+      pendingRecoveryPrompt = null;
       if (bufferedText) {
         const visibleText = calls.length ? stripFalseLimitParagraphs(bufferedText) : bufferedText;
         if (visibleText) emit({ kind: 'text', text: visibleText });
@@ -118,6 +218,7 @@ export async function runGeminiTurn(
           } catch (error) {
             content = 'Error: ' + (error instanceof Error ? error.message : 'The tool failed.').slice(0, 1000);
           }
+          recordToolExecution(call, content, observed);
           emit({ kind: 'tool_result', name: call.function.name, id: call.id, content, isError: content.startsWith('Error:') });
         }
         await append(toolMessage(call, content));
