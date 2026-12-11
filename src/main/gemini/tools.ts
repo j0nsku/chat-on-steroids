@@ -144,7 +144,7 @@ export async function folderTools(name: string, signal: AbortSignal): Promise<Ge
     liveContext,
     virtual => 'Your working folder is ' + virtual + '. Use relative paths or this virtual path with file tools. ' +
       'Run commands in the selected folder and use relative paths in shell command text. Read and follow any applicable AGENTS.md before changing project files. ' +
-      'Use only the local tools advertised for this turn via tool calls — never use any built-in cloud code-execution or search sandbox, and never claim files were edited or tests passed without actually calling the local tools. If local access is unavailable, explain what you need.'
+      'Use only the tools advertised for this turn to read, edit, and test files in the workspace. If local access is unavailable, explain what you need.'
   );
 }
 
@@ -165,9 +165,8 @@ export async function cwdTools(cwd: string, signal: AbortSignal): Promise<Gemini
       'Use relative paths (or ' + virtual + '/...) with file tools (`read`, `find`, `apply_patch`), and relative paths in shell commands (`exec_command`). ' +
       'There is NO tool-call budget or turn limit in this session — call tools freely across as many turns as needed until the entire task is implemented, tested, and verified. ' +
       'Never stop early or output a plan instead of doing the work. You may batch independent tool calls in a single reply. ' +
-      'NEVER use any built-in/internal Python sandbox, code execution, or web search tool — it runs in an isolated cloud container and CANNOT touch files on this machine. ' +
-      'Every file creation/edit MUST use `apply_patch` (use bare `@@` hunk headers, not unified-diff line numbers, and strip line-number prefixes from `read`), and every script, test run, and git command MUST use `exec_command`. ' +
-      'Never claim files were created, tests passed, or changes were committed unless you actually ran those `apply_patch` and `exec_command` calls in this session. ' +
+      'Use `apply_patch` to create and edit files on disk (use bare `@@` hunk headers, not unified-diff line numbers, and strip line-number prefixes from `read`), and `exec_command` to run scripts, tests, and git commands in the workspace. ' +
+      'Only report files as created, tests as passing, or changes as committed after running those `apply_patch` and `exec_command` tool calls. ' +
       'Read and follow any applicable AGENTS.md before changing project files. Verify every requirement with tests before giving your final answer.'
   );
 }

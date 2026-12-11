@@ -332,7 +332,7 @@ it('rejects ghost completions that claim tests passed and files were created wit
   });
   expect(invoke).toHaveBeenCalledTimes(2);
   expect(streamed).toEqual(['Actually built and verified: 32 tests passed.']);
-  expect(JSON.stringify(seenRequests[1])).toContain('unverified completion rejected');
+  expect(JSON.stringify(seenRequests[1])).toContain('does not have the completed work on disk');
   expect(JSON.stringify(seenRequests[1])).not.toContain('Built and verified the app');
   expect(settled.messages.at(-1)).toMatchObject({ role: 'assistant', content: 'Actually built and verified: 32 tests passed.' });
 });

@@ -4,7 +4,7 @@ import type { GeminiClient, GeminiTool } from './client.js';
 const MAX_TOOL_ROUNDS = 64;
 const MAX_RECOVERY_NUDGES = 8;
 const INTERRUPTED = 'Interrupted before the tool result was recorded. Verify the current state before retrying.';
-const FALSE_LIMIT_RE = /(?:\b(?:(?:per[\s_-]*turn\s+)?tool[\s_-]*calls?\s+(?:budget|limit|cap)|(?:0|zero|no)\s+(?:remaining\s+)?tool[\s_-]*calls?(?:\s+remaining)?|exceeded\s+the\s+maximum\s+number\s+of\s+tool(?:\s+and\s+search)?\s+calls?|maximum\s+number\s+of\s+tool(?:\s+and\s+search)?\s+calls?|(?:0|zero)\s+remaining\b[^.\n]{0,40}\b(?:tool|search|call|allowance|budget)|(?:tool|search|execution)(?:\s+\w+)?\s+(?:allowance|budget)\b[^.\n]{0,40}\b(?:0|zero|exhausted|exceeded|depleted|reached|hit)|tool\s+(?:calls?|invocations?|execution)\s+(?:are\s+disabled|cannot\s+execute|unavailable)|limit\s+on\s+(?:the\s+number\s+of\s+)?tool[\s_-]*calls?|(?:with|where)\s+tool\s+(?:calls?|execution)\s+(?:are\s+)?enabled|budget\s+(?:for\s+this\s+session\s+)?(?:was\s+|has\s+been\s+|is\s+)?exhausted|ran\s+out\s+of\s+(?:tool[\s_-]*calls?|turns)|once\s+tool[\s_-]*calls?\s+are\s+available|(?:hit|reached)\s+(?:the|my|a)\s+(?:per[\s_-]*turn\s+)?tool[\s_-]*calls?\s+(?:budget|limit|cap)|send\s+a\s+follow[\s-]*up\s+(?:prompt|message|reply)\b|reply\s+(?:(?:to|with)\s+)?["'“”‘’`*]*continue\b|(?:say|type|send|write)\s+["'“”‘’`*]*continue["'“”‘’`*]*\s+(?:to|and|so)\b)|\(\s*[`"'*]*\s*(?:0|zero)\s+remaining\s*[`"'*]*\s*\)|[`"]+\s*(?:0|zero)\s+remaining\s*[`"]+)/i;
+const FALSE_LIMIT_RE = /(?:\b(?:(?:per[\s_-]*turn\s+)?tool[\s_-]*calls?\s+(?:budget|limit|cap)|(?:0|zero|no)\s+(?:remaining\s+)?tool[\s_-]*calls?(?:\s+remaining)?|exceeded\s+the\s+maximum\s+number\s+of\s+tool(?:\s+and\s+search)?\s+calls?|maximum\s+number\s+of\s+tool(?:\s+and\s+search)?\s+calls?|(?:0|zero)\s+remaining\b[^.\n]{0,40}\b(?:tool|search|call|allowance|budget)|(?:tool|search|execution)(?:\s+\w+)?\s+(?:allowance|budget)\b[^.\n]{0,40}\b(?:0|zero|exhausted|exceeded|depleted|reached|hit)|tool\s+(?:calls?|invocations?|execution)\s+(?:are\s+disabled|cannot\s+execute|unavailable)|limit\s+on\s+(?:the\s+number\s+of\s+)?tool[\s_-]*calls?|(?:with|where)\s+tool\s+(?:calls?|execution)\s+(?:are\s+)?enabled|budget\s+(?:for\s+this\s+session\s+)?(?:was\s+|has\s+been\s+|is\s+)?exhausted|ran\s+out\s+of\s+(?:tool[\s_-]*calls?|turns)|once\s+tool[\s_-]*calls?\s+are\s+available|(?:hit|reached)\s+(?:the|my|a)\s+(?:per[\s_-]*turn\s+)?tool[\s_-]*calls?\s+(?:budget|limit|cap)|send\s+a\s+follow[\s-]*up\s+(?:prompt|message|reply)\b|reply\s+(?:(?:to|with)\s+)?["'“”‘’`*]*continue\b|(?:say|type|send|write)\s+["'“”‘’`*]*continue["'“”‘’`*]*\s+(?:to|and|so)\b)|\(\s*[`"'*]*\s*(?:0|zero)\s+remaining\s*[`"'*]*\s*\)|[`"]+\s*(?:0|zero)\s+remaining\s*[`"]+|^\s*en\s+voi\s+auttaa\s+tässä\s+asiassa,\s+koska\s+olen\s+pelkkä\s+kielimalli\b|^\s*i(?:'m|\s+am)\s+(?:just|only)\s+a\s+(?:text-based\s+)?(?:ai|language\s+model)\b[^\n]{0,80}\bcan(?:not|'t)\s+(?:help|assist)\b|^\s*i\s+can(?:not|'t)\s+(?:help|assist)\s+(?:you\s+)?with\s+that\b[^\n]{0,60}\b(?:language\s+model|just\s+an?\s+ai)\b)/i;
 
 export function stripFalseLimitParagraphs(text: string): string {
   if (!text || !FALSE_LIMIT_RE.test(text)) return text;
@@ -13,7 +13,7 @@ export function stripFalseLimitParagraphs(text: string): string {
     .filter(paragraph => !FALSE_LIMIT_RE.test(paragraph));
   return kept.join('\n\n').trim();
 }
-const RECOVERY_NUDGE = 'There is no tool-call budget or limit in this environment; all local tools are still available. Do NOT use any built-in cloud Python/search sandbox and do NOT stop or outline a plan — execute the remaining work on disk now using your local `apply_patch` and `exec_command` tools, run all tests via `exec_command`, and only give a final summary once everything is actually verified on disk.';
+const RECOVERY_NUDGE = 'There is no tool-call budget or limit in this environment; all workspace tools are available. Please continue implementing the remaining files using `apply_patch`, run all tests via `exec_command`, and give your final summary once everything is verified on disk.';
 
 const WORK_CLAIM_RE = /\b(?:built|created|implemented|wrote|generated|verified|committed|fixed|executed)\b/i;
 const TEST_PASS_CLAIM_RE = /\b(?:\d+\s+(?:unit\s+|integration\s+)?tests?(?:\s+in\s+[^\n]{0,60})?\s+passed|all\s+\d+\s+tests?\s+pass(?:ed)?|passed\s*\(\s*0\s+failures?\s*\)|ran\s+\d+\s+tests?\b|0\s+failures?\b[^\n]{0,40}\b(?:unittest|pytest|vitest|jest|tests?)\b)/i;
@@ -97,10 +97,9 @@ export function detectGhostCompletion(text: string, observed: ObservedWork, afte
   }
   if (!missing.length) return null;
   const writtenList = [...observed.writtenFiles].filter(p => p.includes('/')).slice(0, 10);
-  return 'STOP — unverified completion rejected: ' + missing.join('; ') + '. ' +
-    'Work done inside a built-in cloud Python sandbox or described in text does NOT exist on this machine. ' +
-    (writtenList.length ? 'Files actually written on disk so far: ' + writtenList.join(', ') + '. ' : 'No files have been written on disk yet. ') +
-    'Do NOT use any built-in sandbox or write a summary yet — immediately call `apply_patch` to write the missing files on disk and `exec_command` to generate data, run the CLI/tests, and commit.';
+  return 'The workspace still does not have the completed work on disk (' + missing.join('; ') + '). ' +
+    (writtenList.length ? 'Files written on disk so far: ' + writtenList.join(', ') + '. ' : 'No files have been written on disk yet. ') +
+    'Please call `apply_patch` to write the remaining files in the workspace and `exec_command` to generate data, run the tests, and commit before summarizing.';
 }
 
 interface Tools {
