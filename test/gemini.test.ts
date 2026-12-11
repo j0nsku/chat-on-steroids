@@ -2,7 +2,7 @@ import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { GeminiClient } from '../src/main/gemini/client.js';
 import { folderTools, normalizeGeminiToolArgs } from '../src/main/gemini/tools.js';
-import { recoverGeminiChat, runGeminiTurn } from '../src/main/gemini/turn.js';
+import { recoverGeminiChat, runGeminiTurn, stripFalseLimitParagraphs } from '../src/main/gemini/turn.js';
 import { defaultConfig, initConfigPath, saveConfig } from '../src/main/config.js';
 import type { GeminiChat, GeminiSend, GeminiToolCall } from '../src/shared/gemini.js';
 import { makeTempDir, removeTempDir, writeTree } from './helpers.js';
