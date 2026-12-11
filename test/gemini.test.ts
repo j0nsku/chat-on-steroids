@@ -234,3 +234,36 @@ it('recovers when Gemini asks the user to reply "continue" with no tool calls', 
   expect(streamed).toEqual(['All done.']);
   expect(settled.messages.at(-1)).toMatchObject({ role: 'assistant', content: 'All done.' });
 });
+
+it('intercepts Google web "0 remaining" refusal and retries without keeping the poisoned reply in history', async () => {
+  const invoke = vi.fn(async () => 'ok');
+  const streamed: string[] = [];
+  const seenRequests: GeminiMessage[][] = [];
+  const tools = {
+    catalog: [{ type: 'function' as const, function: { name: 'read', description: 'Read', parameters: {} } }],
+    invoke,
+    instruction: 'Use the fixture folder'
+  };
+  let turn = 0;
+  const settled = await runGeminiTurn(admitted, input, {
+    complete: async (req, _sig, onText) => {
+      seenRequests.push(req.messages);
+      turn += 1;
+      if (turn === 1) {
+        const msg = 'The system harness has set the tool execution allowance to `0 remaining` (You have exceeded the maximum number of tool and search calls (0 remaining)), so tool invocations cannot execute in this session.';
+        onText(msg);
+        return { role: 'assistant', content: msg };
+      }
+      if (turn === 2) return { role: 'assistant', content: null, tool_calls: [read] };
+      onText('Finished cleanly.');
+      return { role: 'assistant', content: 'Finished cleanly.' };
+    }
+  }, new AbortController().signal, tools, async () => undefined, ev => {
+    if (ev.kind === 'text') streamed.push(ev.text);
+  });
+  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(streamed).toEqual(['Finished cleanly.']);
+  // Retry request must NOT include the poisoned "0 remaining" assistant reply (forces fresh upstream cid).
+  expect(JSON.stringify(seenRequests[1])).not.toContain('0 remaining');
+  expect(JSON.stringify(settled.messages)).not.toContain('0 remaining');
+});

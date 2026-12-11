@@ -4,7 +4,7 @@ import type { GeminiClient, GeminiTool } from './client.js';
 const MAX_TOOL_ROUNDS = 64;
 const MAX_RECOVERY_NUDGES = 8;
 const INTERRUPTED = 'Interrupted before the tool result was recorded. Verify the current state before retrying.';
-const FALSE_LIMIT_RE = /\b(?:(?:per[\s_-]*turn\s+)?tool[\s_-]*calls?\s+(?:budget|limit|cap)|(?:0|zero|no)\s+(?:remaining\s+)?tool[\s_-]*calls?(?:\s+remaining)?|budget\s+(?:for\s+this\s+session\s+)?(?:was\s+|has\s+been\s+|is\s+)?exhausted|ran\s+out\s+of\s+(?:tool[\s_-]*calls?|turns)|once\s+tool[\s_-]*calls?\s+are\s+available|(?:hit|reached)\s+(?:the|my|a)\s+(?:per[\s_-]*turn\s+)?tool[\s_-]*calls?\s+(?:budget|limit|cap)|reply\s+(?:(?:to|with)\s+)?["'“”‘’`*]*continue\b|(?:say|type|send|write)\s+["'“”‘’`*]*continue["'“”‘’`*]*\s+(?:to|and|so)\b)/i;
+const FALSE_LIMIT_RE = /(?:\b(?:(?:per[\s_-]*turn\s+)?tool[\s_-]*calls?\s+(?:budget|limit|cap)|(?:0|zero|no)\s+(?:remaining\s+)?tool[\s_-]*calls?(?:\s+remaining)?|exceeded\s+the\s+maximum\s+number\s+of\s+tool(?:\s+and\s+search)?\s+calls?|maximum\s+number\s+of\s+tool(?:\s+and\s+search)?\s+calls?|(?:0|zero)\s+remaining\b[^.\n]{0,40}\b(?:tool|search|call|allowance|budget)|(?:tool|search|execution)(?:\s+\w+)?\s+(?:allowance|budget)\b[^.\n]{0,40}\b(?:0|zero|exhausted|exceeded|depleted|reached|hit)|tool\s+(?:calls?|invocations?|execution)\s+(?:are\s+disabled|cannot\s+execute|unavailable)|start\s+a\s+new\s+session\s+or\s+turn\s+where\s+tool\s+calls?\s+are\s+enabled|budget\s+(?:for\s+this\s+session\s+)?(?:was\s+|has\s+been\s+|is\s+)?exhausted|ran\s+out\s+of\s+(?:tool[\s_-]*calls?|turns)|once\s+tool[\s_-]*calls?\s+are\s+available|(?:hit|reached)\s+(?:the|my|a)\s+(?:per[\s_-]*turn\s+)?tool[\s_-]*calls?\s+(?:budget|limit|cap)|reply\s+(?:(?:to|with)\s+)?["'“”‘’`*]*continue\b|(?:say|type|send|write)\s+["'“”‘’`*]*continue["'“”‘’`*]*\s+(?:to|and|so)\b)|\(\s*(?:0|zero)\s+remaining\s*\))/i;
 
 export function stripFalseLimitParagraphs(text: string): string {
   if (!text || !FALSE_LIMIT_RE.test(text)) return text;
@@ -61,13 +61,17 @@ export async function runGeminiTurn(
   };
   let status: string | undefined;
   let nudges = 0;
+  let pendingRecoveryNudge = false;
   try {
     for (let round = 0; ; round++) {
       signal.throwIfAborted();
       emit({ kind: 'round' });
-      const messages: GeminiMessage[] = tools
+      const baseMessages: GeminiMessage[] = tools
         ? [{ role: 'system', content: tools.instruction }, ...chat.messages]
         : chat.messages;
+      const messages: GeminiMessage[] = pendingRecoveryNudge
+        ? [...baseMessages, { role: 'user', content: RECOVERY_NUDGE }]
+        : baseMessages;
       const hasTools = Boolean(tools?.catalog.length);
       const canRecover = hasTools && nudges < MAX_RECOVERY_NUDGES;
       let bufferedText = '';
@@ -85,14 +89,13 @@ export async function runGeminiTurn(
       if (calls.length && !hasTools) throw new Error('The Gemini service requested tools while folder tools were off.');
       const shouldRecover = !calls.length && canRecover && FALSE_LIMIT_RE.test(answer.content ?? '');
       if (shouldRecover) {
-        // Keep the turn in chat history so upstream conversation caching stays a hit,
-        // without streaming the bogus budget apology to the user UI.
-        const withAnswer = { ...chat, messages: [...chat.messages, answer, { role: 'user' as const, content: RECOVERY_NUDGE }] };
-        await publish(withAnswer);
-        chat = withAnswer;
+        // Drop the poisoned refusal from chat.messages so upstream chatcode misses the
+        // poisoned web chat (cid) and replays cleanly on a fresh Gemini web conversation.
+        pendingRecoveryNudge = true;
         nudges += 1;
         continue;
       }
+      pendingRecoveryNudge = false;
       if (bufferedText) {
         const visibleText = calls.length ? stripFalseLimitParagraphs(bufferedText) : bufferedText;
         if (visibleText) emit({ kind: 'text', text: visibleText });
